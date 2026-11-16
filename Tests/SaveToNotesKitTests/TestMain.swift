@@ -22,7 +22,7 @@ struct TestMain {
         do {
             try ImageCropperTests.run()
             try await SessionStoreTests.run()
-            print("PASS: 4 SaveToNotes core tests")
+            print("PASS: 5 SaveToNotes core tests")
         } catch {
             print("FAIL: \(error)")
             exit(1)

@@ -6,13 +6,13 @@ Save to Notes is a local, native macOS toolbar for capturing tutoring content di
 
 - macOS 14 Sonoma or later
 - No permanent Screen Recording permission is required; Apple’s secure content-sharing picker authorizes the selected source for the current app session
-- An Intel Mac for the included prebuilt 1.0.0 package
+- An Intel Mac for the included prebuilt 1.2.5 package
 
 The source can be built for Apple Silicon or as a universal binary with a matching current Xcode/Command Line Tools installation.
 
 ## Install and first run
 
-1. Unzip `Save-to-Notes-1.1.3-macOS-x86_64.zip` if you received the archive.
+1. Unzip `Save-to-Notes-1.2.5-macOS-x86_64.zip` if you received the archive.
 2. Drag **Save to Notes.app** into Applications, then double-click it.
 3. In the setup window, click **Choose Tutoring View…** and select either the tutoring window or an entire display in Apple’s system picker.
 4. This explicit system selection authorizes only that content for the current app session; no Privacy & Security toggle or app restart is needed.
@@ -24,10 +24,15 @@ Because this local build is ad-hoc signed rather than Apple-notarized, Gatekeepe
 
 Click **✓ Key concept**, **! Common mistake**, or **▣ Example**, then drag over the desired content. Release to save immediately. A click without a drag captures the entire configured tutoring view. Press Escape to cancel.
 
+Click **⚑ Report behavior** to record an inappropriate-behavior or safety concern. The short questionnaire collects one or more behavior types, urgency, an optional local identifier, a required factual description, and optional action already taken. Saving creates both a readable text report and structured JSON locally; nothing is transmitted automatically. If saving fails, the completed form remains open for another attempt.
+
+Use **⚑ Report behavior** after the tutoring session if an incident needs to be documented. Reporting remains optional and does not add an automatic post-session review step.
+
 The floating toolbar and selection overlay are excluded from display captures. Each app launch creates a separate timestamped session folder containing:
 
 - `images/0001-key-concept.png`, etc., in capture order
 - `notes.pdf`, grouped into **Key concepts**, **Common mistakes**, and **Examples** sections; the first capture in each section carries a compact written heading, with no extra divider page
+- `reports/0001-behavior-report.txt` and `.json` for locally recorded behavior concerns
 - `session.json`, an ordered manifest containing timestamps and SHA-256 hashes
 
 Identical PNG captures are skipped. The combined categorized PDF is rebuilt into grouped sections, written to a temporary file, and atomically replaced, so a failed update does not overwrite the existing PDF. Global capture order remains recorded in the PNG filenames and `session.json`. If PDF generation fails, the full-quality PNG remains in the session's `images` folder. Status is always shown on the toolbar.
@@ -35,6 +40,8 @@ Identical PNG captures are skipped. The combined categorized PDF is rebuilt into
 Settings are available from the **Save to Notes** app menu (Command-comma). **Show Current Session in Finder** opens the active session.
 
 The output folder is remembered. The tutoring source is selected once per app launch because Apple intentionally limits picker authorization to the active capture session.
+
+Clicking the application icon again restores whichever app window is active: setup, the behavior-report form, or the capture toolbar.
 
 ## Build from source
 
@@ -59,6 +66,7 @@ The dependency-free test executable covers:
 - ordered filenames and combined categorized PDF creation
 - SHA-256 duplicate suppression across categories
 - invalid-image rejection without advancing capture order
+- local behavior-report validation, ordering, readable text output, and JSON round-trip
 
 The Apple content picker and capture itself require an interactive macOS user session and are therefore verified manually rather than in the headless core test executable.
 

@@ -23,6 +23,7 @@ public actor SessionStore {
         self.manifest = SessionManifest(createdAt: now, appVersion: appVersion)
         try fileManager.createDirectory(at: sessionURL, withIntermediateDirectories: true)
         try fileManager.createDirectory(at: sessionURL.appendingPathComponent("images", isDirectory: true), withIntermediateDirectories: true)
+        try fileManager.createDirectory(at: sessionURL.appendingPathComponent("reports", isDirectory: true), withIntermediateDirectories: true)
         try Self.writeManifest(manifest, to: sessionURL, fileManager: fileManager)
     }
 
@@ -57,6 +58,52 @@ public actor SessionStore {
     }
 
     public func captureCount() -> Int { manifest.captures.count }
+
+    public func saveBehaviorReport(_ report: BehaviorReport) throws -> BehaviorReportRecord {
+        let details = report.details.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !report.concerns.isEmpty else {
+            throw SessionError.invalidBehaviorReport("Choose at least one behavior type.")
+        }
+        guard !details.isEmpty else {
+            throw SessionError.invalidBehaviorReport("Describe what happened before saving the report.")
+        }
+
+        let sequence = manifest.behaviorReports.count + 1
+        let basename = String(format: "%04d-behavior-report", sequence)
+        let jsonRelativePath = "reports/\(basename).json"
+        let textRelativePath = "reports/\(basename).txt"
+        let jsonURL = sessionURL.appendingPathComponent(jsonRelativePath)
+        let textURL = sessionURL.appendingPathComponent(textRelativePath)
+
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        let jsonData = try encoder.encode(report)
+        let textData = Data(Self.readableReport(report, sequence: sequence).utf8)
+        let record = BehaviorReportRecord(
+            sequence: sequence,
+            jsonFilename: jsonRelativePath,
+            textFilename: textRelativePath,
+            reportedAt: report.reportedAt,
+            concerns: report.concerns,
+            urgency: report.urgency
+        )
+
+        do {
+            try jsonData.write(to: jsonURL, options: .atomic)
+            try textData.write(to: textURL, options: .atomic)
+            manifest.behaviorReports.append(record)
+            try Self.writeManifest(manifest, to: sessionURL, fileManager: fileManager)
+            return record
+        } catch {
+            manifest.behaviorReports.removeAll { $0.sequence == sequence }
+            try? fileManager.removeItem(at: jsonURL)
+            try? fileManager.removeItem(at: textURL)
+            throw error
+        }
+    }
+
+    public func behaviorReportCount() -> Int { manifest.behaviorReports.count }
 
     private func rebuildCategorizedPDF(records: [CaptureRecord]) throws {
         let destination = sessionURL.appendingPathComponent("notes.pdf")
@@ -149,5 +196,29 @@ public actor SessionStore {
         encoder.dateEncodingStrategy = .iso8601
         let data = try encoder.encode(manifest)
         try data.write(to: sessionURL.appendingPathComponent("session.json"), options: .atomic)
+    }
+
+    private static func readableReport(_ report: BehaviorReport, sequence: Int) -> String {
+        let formatter = ISO8601DateFormatter()
+        let person = report.personInvolved.trimmingCharacters(in: .whitespacesAndNewlines)
+        let action = report.actionTaken.trimmingCharacters(in: .whitespacesAndNewlines)
+        let concernList = report.concerns.map { "- \($0.title)" }.joined(separator: "\n")
+        return """
+        Behavior report #\(sequence)
+        Reported: \(formatter.string(from: report.reportedAt))
+        Urgency: \(report.urgency.title)
+
+        Behavior type
+        \(concernList)
+
+        Person involved
+        \(person.isEmpty ? "Not provided" : person)
+
+        What happened
+        \(report.details.trimmingCharacters(in: .whitespacesAndNewlines))
+
+        Action already taken
+        \(action.isEmpty ? "None provided" : action)
+        """
     }
 }

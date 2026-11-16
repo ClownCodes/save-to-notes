@@ -55,6 +55,10 @@ final class SetupWindowController: NSObject {
             self?.window.makeKeyAndOrderFront(nil)
         }
         validate()
+        bringToFront()
+    }
+
+    func bringToFront() {
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
     }

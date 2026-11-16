@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP="$ROOT/dist/Save to Notes.app"
-ZIP="$ROOT/dist/Save-to-Notes-1.1.3-macOS-x86_64.zip"
+ZIP="$ROOT/dist/Save-to-Notes-1.2.5-macOS-x86_64.zip"
 
 BUILD_ARGS=(--disable-sandbox -c release --product SaveToNotes)
 if [[ -n "${SWIFT_SDK_PATH:-}" ]]; then

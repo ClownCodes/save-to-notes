@@ -10,18 +10,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let selectionOverlay = SelectionOverlayController()
     private let pickerCoordinator = CapturePickerCoordinator()
     private var setupController: SetupWindowController?
+    private var behaviorReportController: BehaviorReportWindowController?
     private var settings: AppSettings?
     private var captureFilter: SCContentFilter?
     private var sessionStore: SessionStore?
     private var currentSessionURL: URL?
+    private var isUITestToolbarMode: Bool { CommandLine.arguments.contains("--ui-test-toolbar") }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         buildMenu()
         toolbar.onCategory = { [weak self] category in self?.startCapture(category) }
-        showSettings()
+        toolbar.onReport = { [weak self] in self?.showBehaviorReport() }
+        if isUITestToolbarMode {
+            toolbar.show()
+        } else {
+            showSettings()
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        bringActiveWindowToFront()
+        return true
+    }
+
+    private func bringActiveWindowToFront() {
+        if isUITestToolbarMode {
+            toolbar.show()
+            return
+        }
+        if let behaviorReportController {
+            behaviorReportController.present()
+        } else if let setupController {
+            setupController.bringToFront()
+        } else if settings != nil, captureFilter != nil {
+            toolbar.show()
+        } else {
+            showSettings()
+        }
+    }
 
     private func buildMenu() {
         let mainMenu = NSMenu()
@@ -100,6 +128,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             toolbar.show()
         } catch {
             fail(error)
+        }
+    }
+
+    private func showBehaviorReport() {
+        guard behaviorReportController == nil else {
+            behaviorReportController?.window?.makeKeyAndOrderFront(nil)
+            return
+        }
+        let controller = BehaviorReportWindowController()
+        behaviorReportController = controller
+        toolbar.setEnabled(false)
+        toolbar.hide()
+        controller.onSave = { [weak self, weak controller] report in
+            guard let self, let controller else { return }
+            Task { await self.saveBehaviorReport(report, controller: controller) }
+        }
+        controller.onClose = { [weak self, weak controller] in
+            guard let self, let controller, self.behaviorReportController === controller else { return }
+            self.behaviorReportController = nil
+            self.toolbar.setEnabled(true)
+            self.toolbar.show()
+        }
+        controller.present()
+    }
+
+    private func saveBehaviorReport(_ report: BehaviorReport, controller: BehaviorReportWindowController) async {
+        do {
+            let store = try await ensureSessionStore()
+            let record = try await store.saveBehaviorReport(report)
+            toolbar.setStatus("Saved behavior report #\(record.sequence) locally")
+            controller.finishSaving()
+        } catch {
+            controller.showSaveFailure(error.localizedDescription)
+            toolbar.setStatus("Report not saved", isError: true)
+            NSSound.beep()
         }
     }
 

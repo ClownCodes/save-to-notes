@@ -5,13 +5,15 @@ import SaveToNotesKit
 final class ToolbarController: NSObject {
     let panel: NSPanel
     var onCategory: ((NoteCategory) -> Void)?
+    var onReport: (() -> Void)?
     private let statusLabel = NSTextField(labelWithString: "Ready")
     private var categoryButtons: [NSButton] = []
+    private let reportButton = NSButton()
 
     override init() {
         panel = NSPanel(
-            contentRect: NSRect(x: 240, y: 720, width: 560, height: 60),
-            styleMask: [.titled, .utilityWindow, .nonactivatingPanel],
+            contentRect: NSRect(x: 240, y: 720, width: 730, height: 60),
+            styleMask: [.titled, .utilityWindow],
             backing: .buffered,
             defer: false
         )
@@ -37,6 +39,7 @@ final class ToolbarController: NSObject {
 
     func setEnabled(_ enabled: Bool) {
         categoryButtons.forEach { $0.isEnabled = enabled }
+        reportButton.isEnabled = enabled
     }
 
     private func buildContent() {
@@ -56,6 +59,12 @@ final class ToolbarController: NSObject {
             categoryButtons.append(button)
             buttons.addArrangedSubview(button)
         }
+        reportButton.title = "⚑ Report behavior"
+        reportButton.target = self
+        reportButton.action = #selector(reportClicked)
+        reportButton.bezelStyle = .rounded
+        reportButton.contentTintColor = .systemOrange
+        buttons.addArrangedSubview(reportButton)
         statusLabel.font = .systemFont(ofSize: 11)
         statusLabel.lineBreakMode = .byTruncatingMiddle
         root.addArrangedSubview(buttons)
@@ -66,5 +75,9 @@ final class ToolbarController: NSObject {
     @objc private func categoryClicked(_ sender: NSButton) {
         guard let raw = sender.identifier?.rawValue, let category = NoteCategory(rawValue: raw) else { return }
         onCategory?(category)
+    }
+
+    @objc private func reportClicked() {
+        onReport?()
     }
 }

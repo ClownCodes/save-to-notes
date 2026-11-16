@@ -6,6 +6,7 @@ enum SessionStoreTests {
     static func run() async throws {
         try await savesOrderedImagesAndCategoryPDFsAndSkipsDuplicates()
         try await rejectsInvalidImageWithoutIncrementingSequence()
+        try await savesBehaviorReportLocallyAndRejectsInvalidReport()
     }
 
     private static func savesOrderedImagesAndCategoryPDFsAndSkipsDuplicates() async throws {
@@ -62,6 +63,53 @@ enum SessionStoreTests {
         try expect(rejected, "Expected invalid image error")
         let count = await store.captureCount()
         try expect(count == 0, "Invalid image must not increment capture count")
+    }
+
+    private static func savesBehaviorReportLocallyAndRejectsInvalidReport() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let store = try SessionStore(outputFolder: root, now: Date(timeIntervalSince1970: 1_700_000_000))
+        let reportedAt = Date(timeIntervalSince1970: 1_700_000_100)
+        let report = BehaviorReport(
+            id: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!,
+            reportedAt: reportedAt,
+            concerns: [.harassment, .threat],
+            urgency: .high,
+            personInvolved: "Student A",
+            details: "Repeated insulting messages and a threat.",
+            actionTaken: "Paused the session and informed the coordinator."
+        )
+        let record = try await store.saveBehaviorReport(report)
+        try expect(record.sequence == 1, "First behavior report should be sequence 1")
+        let session = await store.sessionURL
+        let jsonURL = session.appendingPathComponent(record.jsonFilename)
+        let textURL = session.appendingPathComponent(record.textFilename)
+        try expect(FileManager.default.fileExists(atPath: jsonURL.path), "Missing structured behavior report")
+        try expect(FileManager.default.fileExists(atPath: textURL.path), "Missing readable behavior report")
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let decoded = try decoder.decode(BehaviorReport.self, from: Data(contentsOf: jsonURL))
+        try expect(decoded == report, "Saved behavior report should round-trip through JSON")
+        let readable = try String(contentsOf: textURL, encoding: .utf8)
+        try expect(readable.contains("Harassment or bullying"), "Readable report should include selected behavior types")
+        try expect(readable.contains("Repeated insulting messages"), "Readable report should include the description")
+
+        var rejected = false
+        do {
+            _ = try await store.saveBehaviorReport(BehaviorReport(
+                concerns: [],
+                urgency: .low,
+                personInvolved: "",
+                details: "",
+                actionTaken: ""
+            ))
+        } catch {
+            rejected = true
+        }
+        try expect(rejected, "An incomplete behavior report should be rejected")
+        let count = await store.behaviorReportCount()
+        try expect(count == 1, "Rejected behavior report must not advance report order")
     }
 
     private static func png(color: NSColor) throws -> Data {
