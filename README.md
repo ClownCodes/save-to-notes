@@ -6,13 +6,13 @@ Save to Notes is a local, native macOS toolbar for capturing tutoring content di
 
 - macOS 14 Sonoma or later
 - No permanent Screen Recording permission is required; Apple’s secure content-sharing picker authorizes the selected source for the current app session
-- An Intel Mac for the included prebuilt 1.2.5 package
+- An Intel Mac for the included prebuilt 1.2.8 package
 
 The source can be built for Apple Silicon or as a universal binary with a matching current Xcode/Command Line Tools installation.
 
 ## Install and first run
 
-1. Unzip `Save-to-Notes-1.2.5-macOS-x86_64.zip` if you received the archive.
+1. Unzip `Save-to-Notes-1.2.8-macOS-x86_64.zip` if you received the archive.
 2. Drag **Save to Notes.app** into Applications, then double-click it.
 3. In the setup window, click **Choose Tutoring View…** and select either the tutoring window or an entire display in Apple’s system picker.
 4. This explicit system selection authorizes only that content for the current app session; no Privacy & Security toggle or app restart is needed.
@@ -29,6 +29,12 @@ Click **⚑ Report behavior** to record an inappropriate-behavior or safety conc
 Use **⚑ Report behavior** after the tutoring session if an incident needs to be documented. Reporting remains optional and does not add an automatic post-session review step.
 
 The floating toolbar and selection overlay are excluded from display captures. Each app launch creates a separate timestamped session folder containing:
+
+The toolbar automatically appears centered at the top of the active screen and recenters when the display layout or resolution changes. It remains movable if the tutor wants to reposition it temporarily.
+
+The three capture-category buttons stay grouped on the left side of the toolbar; **Report behavior** is separated and aligned to the right.
+
+The toolbar's close and minimize controls are enabled. Closing hides the toolbar without discarding the session; clicking the application icon restores it. Reopening also restores and recenters a minimized toolbar.
 
 - `images/0001-key-concept.png`, etc., in capture order
 - `notes.pdf`, grouped into **Key concepts**, **Common mistakes**, and **Examples** sections; the first capture in each section carries a compact written heading, with no extra divider page

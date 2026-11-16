@@ -13,7 +13,7 @@ final class ToolbarController: NSObject {
     override init() {
         panel = NSPanel(
             contentRect: NSRect(x: 240, y: 720, width: 730, height: 60),
-            styleMask: [.titled, .utilityWindow],
+            styleMask: [.titled, .utilityWindow, .closable, .miniaturizable],
             backing: .buffered,
             defer: false
         )
@@ -23,13 +23,32 @@ final class ToolbarController: NSObject {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.isMovableByWindowBackground = true
         panel.hidesOnDeactivate = false
-        panel.standardWindowButton(.closeButton)?.isHidden = true
-        panel.standardWindowButton(.miniaturizeButton)?.isHidden = true
+        panel.isReleasedWhenClosed = false
+        panel.standardWindowButton(.closeButton)?.isHidden = false
+        panel.standardWindowButton(.closeButton)?.isEnabled = true
+        panel.standardWindowButton(.miniaturizeButton)?.isHidden = false
+        panel.standardWindowButton(.miniaturizeButton)?.isEnabled = true
         panel.standardWindowButton(.zoomButton)?.isHidden = true
         buildContent()
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(screenParametersChanged),
+            name: NSApplication.didChangeScreenParametersNotification,
+            object: nil
+        )
     }
 
-    func show() { panel.orderFrontRegardless() }
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    func show() {
+        if panel.isMiniaturized {
+            panel.deminiaturize(nil)
+        }
+        positionAtTopCenter()
+        panel.orderFrontRegardless()
+    }
     func hide() { panel.orderOut(nil) }
 
     func setStatus(_ text: String, isError: Bool = false) {
@@ -59,6 +78,10 @@ final class ToolbarController: NSObject {
             categoryButtons.append(button)
             buttons.addArrangedSubview(button)
         }
+        let spacer = NSView()
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        spacer.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        buttons.addArrangedSubview(spacer)
         reportButton.title = "⚑ Report behavior"
         reportButton.target = self
         reportButton.action = #selector(reportClicked)
@@ -68,8 +91,25 @@ final class ToolbarController: NSObject {
         statusLabel.font = .systemFont(ofSize: 11)
         statusLabel.lineBreakMode = .byTruncatingMiddle
         root.addArrangedSubview(buttons)
+        buttons.widthAnchor.constraint(equalTo: root.widthAnchor, constant: -20).isActive = true
+        spacer.widthAnchor.constraint(greaterThanOrEqualToConstant: 16).isActive = true
         root.addArrangedSubview(statusLabel)
         panel.contentView = root
+    }
+
+    private func positionAtTopCenter() {
+        guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+        let visibleFrame = screen.visibleFrame
+        let topInset: CGFloat = 12
+        let unclampedX = visibleFrame.midX - panel.frame.width / 2
+        let x = min(max(unclampedX, visibleFrame.minX), visibleFrame.maxX - panel.frame.width)
+        let y = visibleFrame.maxY - panel.frame.height - topInset
+        panel.setFrameOrigin(NSPoint(x: floor(x), y: floor(y)))
+    }
+
+    @objc private func screenParametersChanged() {
+        guard panel.isVisible else { return }
+        positionAtTopCenter()
     }
 
     @objc private func categoryClicked(_ sender: NSButton) {
