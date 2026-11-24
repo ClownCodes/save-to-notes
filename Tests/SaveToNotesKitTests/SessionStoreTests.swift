@@ -4,12 +4,12 @@ import SaveToNotesKit
 
 enum SessionStoreTests {
     static func run() async throws {
-        try await savesOrderedImagesAndCategoryPDFsAndSkipsDuplicates()
+        try await savesOrderedImagesThenFinalizesCategorizedPDFWithCommentsAndSkipsDuplicates()
         try await rejectsInvalidImageWithoutIncrementingSequence()
         try await savesBehaviorReportLocallyAndRejectsInvalidReport()
     }
 
-    private static func savesOrderedImagesAndCategoryPDFsAndSkipsDuplicates() async throws {
+    private static func savesOrderedImagesThenFinalizesCategorizedPDFWithCommentsAndSkipsDuplicates() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: root) }
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -38,6 +38,28 @@ enum SessionStoreTests {
         try expect(FileManager.default.fileExists(atPath: session.appendingPathComponent("images/0001-key-concept.png").path), "Missing first PNG")
         try expect(FileManager.default.fileExists(atPath: session.appendingPathComponent("images/0002-common-mistake.png").path), "Missing second PNG")
         try expect(FileManager.default.fileExists(atPath: session.appendingPathComponent("images/0003-example.png").path), "Missing third PNG")
+        try expect(!FileManager.default.fileExists(atPath: session.appendingPathComponent("notes.pdf").path), "PDF must not be generated until the session is finished")
+
+        let note = "This formula is the key step. Check the sign before simplifying."
+        let updated = try await store.updateComment(sequence: 1, comment: note)
+        try expect(updated.comment == note, "Updated comment should be returned")
+        let records = await store.captureRecords()
+        try expect(records.first?.comment == note, "Comment should remain attached to its screenshot")
+        var longCommentRejected = false
+        do {
+            _ = try await store.updateComment(sequence: 1, comment: String(repeating: "x", count: 751))
+        } catch {
+            longCommentRejected = true
+        }
+        try expect(longCommentRejected, "Comments longer than 750 characters should be rejected")
+        let manifestData = try Data(contentsOf: session.appendingPathComponent("session.json"))
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let manifest = try decoder.decode(SessionManifest.self, from: manifestData)
+        try expect(manifest.captures.first?.comment == note, "Comment should be saved in the session manifest")
+
+        let finalizedURL = try await store.finalizePDF()
+        try expect(finalizedURL == session.appendingPathComponent("notes.pdf"), "Finalization should return the combined PDF URL")
         let notesPDF = PDFDocument(url: session.appendingPathComponent("notes.pdf"))
         try expect(notesPDF?.pageCount == 3, "Combined PDF should categorize captures without adding divider pages")
 
@@ -63,6 +85,13 @@ enum SessionStoreTests {
         try expect(rejected, "Expected invalid image error")
         let count = await store.captureCount()
         try expect(count == 0, "Invalid image must not increment capture count")
+        var emptyFinalizationRejected = false
+        do {
+            _ = try await store.finalizePDF()
+        } catch {
+            emptyFinalizationRejected = true
+        }
+        try expect(emptyFinalizationRejected, "An empty session must not create a PDF")
     }
 
     private static func savesBehaviorReportLocallyAndRejectsInvalidReport() async throws {

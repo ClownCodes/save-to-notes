@@ -11,20 +11,57 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let pickerCoordinator = CapturePickerCoordinator()
     private var setupController: SetupWindowController?
     private var behaviorReportController: BehaviorReportWindowController?
+    private var sessionReviewController: SessionReviewWindowController?
     private var settings: AppSettings?
     private var captureFilter: SCContentFilter?
     private var sessionStore: SessionStore?
     private var currentSessionURL: URL?
+    private var sessionFinalized = false
     private var isUITestToolbarMode: Bool { CommandLine.arguments.contains("--ui-test-toolbar") }
+    private var isUITestOverlayMode: Bool { CommandLine.arguments.contains("--ui-test-overlay") }
+    private var isUITestReviewMode: Bool { CommandLine.arguments.contains("--ui-test-review") }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         buildMenu()
         toolbar.onCategory = { [weak self] category in self?.startCapture(category) }
         toolbar.onReport = { [weak self] in self?.showBehaviorReport() }
-        if isUITestToolbarMode {
+        toolbar.onFinish = { [weak self] in self?.showSessionReview() }
+        if isUITestReviewMode {
+            showReviewTestFixture()
+        } else if isUITestOverlayMode, let screen = NSScreen.main ?? NSScreen.screens.first {
+            selectionOverlay.select(in: screen.visibleFrame, completion: { _ in }, cancellation: {})
+        } else if isUITestToolbarMode {
             toolbar.show()
         } else {
             showSettings()
+        }
+    }
+
+    private func showReviewTestFixture() {
+        Task {
+            do {
+                let root = FileManager.default.temporaryDirectory.appendingPathComponent("SaveToNotesReviewPreview", isDirectory: true)
+                try? FileManager.default.removeItem(at: root)
+                try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+                let store = try SessionStore(outputFolder: root, appVersion: "UI Test")
+                for (index, category) in NoteCategory.allCases.enumerated() {
+                    let image = NSImage(size: NSSize(width: 1280, height: 720))
+                    image.lockFocus()
+                    [NSColor.systemBlue, .systemRed, .systemGreen][index].setFill()
+                    NSRect(origin: .zero, size: image.size).fill()
+                    image.unlockFocus()
+                    guard let tiff = image.tiffRepresentation,
+                          let bitmap = NSBitmapImageRep(data: tiff),
+                          let png = bitmap.representation(using: .png, properties: [:]) else { continue }
+                    _ = try await store.save(pngData: png, category: category)
+                }
+                _ = try await store.updateComment(sequence: 1, comment: "Remember to explain why this is the key step before moving on.")
+                let controller = SessionReviewWindowController(records: await store.captureRecords(), sessionURL: await store.sessionURL)
+                sessionReviewController = controller
+                controller.present()
+            } catch {
+                NSApp.presentError(error)
+            }
         }
     }
 
@@ -40,7 +77,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             toolbar.show()
             return
         }
-        if let behaviorReportController {
+        if let sessionReviewController {
+            sessionReviewController.present()
+        } else if let behaviorReportController {
             behaviorReportController.present()
         } else if let setupController {
             setupController.bringToFront()
@@ -82,6 +121,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             captureFilter = filter
             sessionStore = nil
             currentSessionURL = nil
+            sessionFinalized = false
             setupController = nil
             toolbar.setStatus("Ready")
             toolbar.show()
@@ -90,6 +130,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func startCapture(_ category: NoteCategory) {
         guard settings != nil, let captureFilter else { showSettings(); return }
+        if sessionFinalized {
+            sessionStore = nil
+            sessionFinalized = false
+        }
         toolbar.setEnabled(false)
         toolbar.setStatus("Preparing capture…")
         Task {
@@ -151,6 +195,78 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.toolbar.show()
         }
         controller.present()
+    }
+
+    private func showSessionReview() {
+        guard sessionReviewController == nil else {
+            sessionReviewController?.present()
+            return
+        }
+        guard let store = sessionStore else {
+            toolbar.setStatus("Take at least one screenshot before finishing", isError: true)
+            NSSound.beep()
+            return
+        }
+        toolbar.setEnabled(false)
+        toolbar.setStatus("Loading session review…")
+        Task {
+            let records = await store.captureRecords()
+            guard !records.isEmpty else {
+                toolbar.setStatus("Take at least one screenshot before finishing", isError: true)
+                toolbar.setEnabled(true)
+                NSSound.beep()
+                return
+            }
+            let sessionURL = await store.sessionURL
+            let controller = SessionReviewWindowController(records: records, sessionURL: sessionURL)
+            sessionReviewController = controller
+            controller.onCommentChanged = { [weak self, weak controller] sequence, comment in
+                guard let self, let controller else { return }
+                Task { await self.saveComment(sequence: sequence, comment: comment, controller: controller) }
+            }
+            controller.onFinish = { [weak self, weak controller] comments in
+                guard let self, let controller else { return }
+                Task { await self.finalizeSession(comments: comments, controller: controller) }
+            }
+            controller.onClose = { [weak self, weak controller] in
+                guard let self, let controller, self.sessionReviewController === controller else { return }
+                self.sessionReviewController = nil
+                self.toolbar.setEnabled(true)
+                self.toolbar.show()
+            }
+            toolbar.hide()
+            controller.present()
+        }
+    }
+
+    private func saveComment(sequence: Int, comment: String, controller: SessionReviewWindowController) async {
+        guard let store = sessionStore else { return }
+        do {
+            try await store.updateComment(sequence: sequence, comment: comment)
+            controller.commentSaved(sequence: sequence)
+        } catch {
+            controller.commentSaveFailed(error.localizedDescription)
+        }
+    }
+
+    private func finalizeSession(comments: [Int: String], controller: SessionReviewWindowController) async {
+        guard let store = sessionStore else {
+            controller.showSaveFailure("The active session is no longer available.")
+            return
+        }
+        do {
+            for (sequence, comment) in comments.sorted(by: { $0.key < $1.key }) {
+                try await store.updateComment(sequence: sequence, comment: comment)
+            }
+            let pdfURL = try await store.finalizePDF()
+            sessionFinalized = true
+            toolbar.setStatus("Final PDF created with \(comments.count) screenshots")
+            controller.finishSaving(pdfURL: pdfURL)
+            NSWorkspace.shared.activateFileViewerSelecting([pdfURL])
+        } catch {
+            controller.showSaveFailure(error.localizedDescription)
+            toolbar.setStatus("PDF not created", isError: true)
+        }
     }
 
     private func saveBehaviorReport(_ report: BehaviorReport, controller: BehaviorReportWindowController) async {

@@ -14,16 +14,26 @@ final class SelectionOverlayController: NSObject {
         view.onCancel = { [weak self] in self?.cancel() }
 
         let panel = SelectionPanel(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
-        panel.level = .screenSaver
+        // Modern macOS can suppress app-owned screen-saver-level panels even
+        // when ordered front. Floating is sufficient because the toolbar is
+        // hidden while selecting and it remains above normal tutoring windows.
+        panel.level = .floating
         panel.backgroundColor = .clear
         panel.isOpaque = false
         panel.hasShadow = false
+        panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.animationBehavior = .none
+        panel.isReleasedWhenClosed = false
         panel.contentView = view
         panel.ignoresMouseEvents = false
         window = panel
         NSApp.activate(ignoringOtherApps: true)
-        panel.makeKeyAndOrderFront(nil)
+        // LSUIElement panels can be assigned to the app's previous Space even after
+        // activation. Force the overlay onto the current Space, as the floating
+        // toolbar does, before making it the keyboard target for Escape.
+        panel.orderFrontRegardless()
+        panel.makeKey()
         panel.makeFirstResponder(view)
     }
 

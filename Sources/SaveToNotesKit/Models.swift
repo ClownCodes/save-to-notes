@@ -135,13 +135,15 @@ public struct CaptureRecord: Codable, Equatable, Sendable {
     public let imageFilename: String
     public let sha256: String
     public let capturedAt: Date
+    public let comment: String?
 
-    public init(sequence: Int, category: NoteCategory, imageFilename: String, sha256: String, capturedAt: Date) {
+    public init(sequence: Int, category: NoteCategory, imageFilename: String, sha256: String, capturedAt: Date, comment: String? = nil) {
         self.sequence = sequence
         self.category = category
         self.imageFilename = imageFilename
         self.sha256 = sha256
         self.capturedAt = capturedAt
+        self.comment = comment
     }
 }
 
@@ -154,12 +156,16 @@ public enum SessionError: LocalizedError {
     case invalidImage
     case cannotCreatePDF
     case invalidBehaviorReport(String)
+    case noCaptures
+    case commentTooLong
 
     public var errorDescription: String? {
         switch self {
         case .invalidImage: return "The captured image could not be decoded."
         case .cannotCreatePDF: return "The categorized PDF could not be created."
         case .invalidBehaviorReport(let message): return message
+        case .noCaptures: return "Take at least one screenshot before finishing the session."
+        case .commentTooLong: return "Notes are limited to 750 characters per screenshot."
         }
     }
 }

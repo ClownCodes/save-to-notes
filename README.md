@@ -6,13 +6,13 @@ Save to Notes is a local, native macOS toolbar for capturing tutoring content di
 
 - macOS 14 Sonoma or later
 - No permanent Screen Recording permission is required; Apple’s secure content-sharing picker authorizes the selected source for the current app session
-- An Intel Mac for the included prebuilt 1.2.8 package
+- An Intel Mac for the included prebuilt 1.3.3 package
 
 The source can be built for Apple Silicon or as a universal binary with a matching current Xcode/Command Line Tools installation.
 
 ## Install and first run
 
-1. Unzip `Save-to-Notes-1.2.8-macOS-x86_64.zip` if you received the archive.
+1. Unzip `Save-to-Notes-1.3.3-macOS-x86_64.zip` if you received the archive.
 2. Drag **Save to Notes.app** into Applications, then double-click it.
 3. In the setup window, click **Choose Tutoring View…** and select either the tutoring window or an entire display in Apple’s system picker.
 4. This explicit system selection authorizes only that content for the current app session; no Privacy & Security toggle or app restart is needed.
@@ -22,26 +22,28 @@ Because this local build is ad-hoc signed rather than Apple-notarized, Gatekeepe
 
 ## Use
 
-Click **✓ Key concept**, **! Common mistake**, or **▣ Example**, then drag over the desired content. Release to save immediately. A click without a drag captures the entire configured tutoring view. Press Escape to cancel.
+Click **✓ Key concept**, **! Common mistake**, or **▣ Example**, then drag over the desired content. Release to save the full-quality PNG immediately. A click without a drag captures the entire configured tutoring view. Press Escape to cancel.
+
+When all screenshots have been taken, click **Finish session**. The review window groups every screenshot under **Key concepts**, **Common mistakes**, and **Examples** and provides an optional notes/comments field beside each image. Comments are limited to 750 characters and save locally as they are entered. **Continue capturing** returns to the toolbar without losing the comments. **Finish & Create PDF** creates the single final categorized `notes.pdf`; empty comment fields add no unused comment area to their pages.
 
 Click **⚑ Report behavior** to record an inappropriate-behavior or safety concern. The short questionnaire collects one or more behavior types, urgency, an optional local identifier, a required factual description, and optional action already taken. Saving creates both a readable text report and structured JSON locally; nothing is transmitted automatically. If saving fails, the completed form remains open for another attempt.
 
-Use **⚑ Report behavior** after the tutoring session if an incident needs to be documented. Reporting remains optional and does not add an automatic post-session review step.
+Use **⚑ Report behavior** after the tutoring session if an incident needs to be documented. Reporting remains optional and separate from screenshot review.
 
 The floating toolbar and selection overlay are excluded from display captures. Each app launch creates a separate timestamped session folder containing:
 
 The toolbar automatically appears centered at the top of the active screen and recenters when the display layout or resolution changes. It remains movable if the tutor wants to reposition it temporarily.
 
-The three capture-category buttons stay grouped on the left side of the toolbar; **Report behavior** is separated and aligned to the right.
+The three capture-category buttons stay grouped on the left side of the toolbar; **Report behavior** and **Finish session** are separated on the right.
 
 The toolbar's close and minimize controls are enabled. Closing hides the toolbar without discarding the session; clicking the application icon restores it. Reopening also restores and recenters a minimized toolbar.
 
 - `images/0001-key-concept.png`, etc., in capture order
-- `notes.pdf`, grouped into **Key concepts**, **Common mistakes**, and **Examples** sections; the first capture in each section carries a compact written heading, with no extra divider page
+- `notes.pdf`, created only when the review is finished and grouped into **Key concepts**, **Common mistakes**, and **Examples** sections; optional comments appear directly below their screenshot with no extra divider or comment page
 - `reports/0001-behavior-report.txt` and `.json` for locally recorded behavior concerns
-- `session.json`, an ordered manifest containing timestamps and SHA-256 hashes
+- `session.json`, an ordered manifest containing timestamps, SHA-256 hashes, and optional screenshot comments
 
-Identical PNG captures are skipped. The combined categorized PDF is rebuilt into grouped sections, written to a temporary file, and atomically replaced, so a failed update does not overwrite the existing PDF. Global capture order remains recorded in the PNG filenames and `session.json`. If PDF generation fails, the full-quality PNG remains in the session's `images` folder. Status is always shown on the toolbar.
+Identical PNG captures are skipped. Final PDF generation writes to a temporary file and atomically replaces `notes.pdf`, so a failed finalization does not overwrite an existing PDF. Global capture order remains recorded in the PNG filenames and `session.json`. If PDF generation fails, every full-quality PNG and saved comment remains in the session folder. Status is always shown in the active window.
 
 Settings are available from the **Save to Notes** app menu (Command-comma). **Show Current Session in Finder** opens the active session.
 
@@ -69,7 +71,8 @@ The dependency-free test executable covers:
 
 - lower-left overlay to top-left bitmap crop conversion
 - empty selection returning the complete image
-- ordered filenames and combined categorized PDF creation
+- ordered filenames, delayed PDF finalization, and combined categorized PDF creation
+- optional per-screenshot comment persistence in `session.json`
 - SHA-256 duplicate suppression across categories
 - invalid-image rejection without advancing capture order
 - local behavior-report validation, ordering, readable text output, and JSON round-trip

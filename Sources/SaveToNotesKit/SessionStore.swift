@@ -46,18 +46,55 @@ public actor SessionStore {
             sha256: digest,
             capturedAt: capturedAt
         )
+        manifest.captures.append(record)
         do {
-            try rebuildCategorizedPDF(records: manifest.captures + [record])
-            manifest.captures.append(record)
             try Self.writeManifest(manifest, to: sessionURL, fileManager: fileManager)
             return .saved(record)
         } catch {
-            // The original PNG remains intact if PDF generation fails.
+            manifest.captures.removeAll { $0.sequence == sequence }
+            // Keep the original PNG as a recoverable copy if metadata saving fails.
             throw error
         }
     }
 
     public func captureCount() -> Int { manifest.captures.count }
+
+    public func captureRecords() -> [CaptureRecord] {
+        manifest.captures.sorted { $0.sequence < $1.sequence }
+    }
+
+    @discardableResult
+    public func updateComment(sequence: Int, comment: String) throws -> CaptureRecord {
+        guard let index = manifest.captures.firstIndex(where: { $0.sequence == sequence }) else {
+            throw CocoaError(.fileNoSuchFile)
+        }
+        let normalized = comment.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard normalized.count <= 750 else { throw SessionError.commentTooLong }
+        let existing = manifest.captures[index]
+        let updated = CaptureRecord(
+            sequence: existing.sequence,
+            category: existing.category,
+            imageFilename: existing.imageFilename,
+            sha256: existing.sha256,
+            capturedAt: existing.capturedAt,
+            comment: normalized.isEmpty ? nil : normalized
+        )
+        manifest.captures[index] = updated
+        do {
+            try Self.writeManifest(manifest, to: sessionURL, fileManager: fileManager)
+            return updated
+        } catch {
+            manifest.captures[index] = existing
+            throw error
+        }
+    }
+
+    @discardableResult
+    public func finalizePDF() throws -> URL {
+        guard !manifest.captures.isEmpty else { throw SessionError.noCaptures }
+        try rebuildCategorizedPDF(records: manifest.captures)
+        return sessionURL.appendingPathComponent("notes.pdf")
+    }
 
     public func saveBehaviorReport(_ report: BehaviorReport) throws -> BehaviorReportRecord {
         let details = report.details.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -123,7 +160,8 @@ public actor SessionStore {
                         category: record.category,
                         sequence: record.sequence,
                         capturedAt: record.capturedAt,
-                        startsCategory: index == 0
+                        startsCategory: index == 0,
+                        comment: record.comment
                       ),
                       let page = PDFPage(image: pageImage) else {
                     throw SessionError.cannotCreatePDF
@@ -146,7 +184,7 @@ public actor SessionStore {
         }
     }
 
-    private func makePageImage(for image: NSImage, category: NoteCategory, sequence: Int, capturedAt: Date, startsCategory: Bool) -> NSImage? {
+    private func makePageImage(for image: NSImage, category: NoteCategory, sequence: Int, capturedAt: Date, startsCategory: Bool, comment: String?) -> NSImage? {
         let pageSize = NSSize(width: 612, height: 792)
         let margin: CGFloat = 36
         let headerHeight: CGFloat = startsCategory ? 78 : 54
@@ -177,16 +215,53 @@ public actor SessionStore {
             ]
         )
 
-        let available = NSSize(width: pageSize.width - margin * 2, height: pageSize.height - margin * 2 - headerHeight)
+        let normalizedComment = comment?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let commentFont = NSFont.systemFont(ofSize: 11)
+        let commentParagraph = NSMutableParagraphStyle()
+        commentParagraph.lineSpacing = 2
+        let commentAttributes: [NSAttributedString.Key: Any] = [
+            .font: commentFont,
+            .foregroundColor: NSColor(calibratedWhite: 0.18, alpha: 1),
+            .paragraphStyle: commentParagraph
+        ]
+        let commentWidth = pageSize.width - margin * 2 - 20
+        let measuredCommentHeight = normalizedComment.isEmpty ? 0 : ceil((normalizedComment as NSString).boundingRect(
+            with: NSSize(width: commentWidth, height: 180),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: commentAttributes
+        ).height)
+        let commentBoxHeight = normalizedComment.isEmpty ? 0 : min(180, measuredCommentHeight + 50)
+        let available = NSSize(
+            width: pageSize.width - margin * 2,
+            height: pageSize.height - margin * 2 - headerHeight - commentBoxHeight
+        )
         let scale = min(available.width / image.size.width, available.height / image.size.height)
         let drawSize = NSSize(width: image.size.width * scale, height: image.size.height * scale)
         let drawRect = NSRect(
             x: margin + (available.width - drawSize.width) / 2,
-            y: margin + (available.height - drawSize.height) / 2,
+            y: margin + commentBoxHeight + (available.height - drawSize.height) / 2,
             width: drawSize.width,
             height: drawSize.height
         )
         image.draw(in: drawRect, from: .zero, operation: .copy, fraction: 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high])
+
+        if !normalizedComment.isEmpty {
+            let boxRect = NSRect(x: margin, y: margin, width: pageSize.width - margin * 2, height: commentBoxHeight)
+            NSColor(calibratedWhite: 0.96, alpha: 1).setFill()
+            NSBezierPath(roundedRect: boxRect, xRadius: 7, yRadius: 7).fill()
+            "Notes / comments".draw(
+                at: NSPoint(x: boxRect.minX + 10, y: boxRect.maxY - 24),
+                withAttributes: [
+                    .font: NSFont.systemFont(ofSize: 10, weight: .semibold),
+                    .foregroundColor: NSColor(calibratedRed: 0.08, green: 0.27, blue: 0.65, alpha: 1)
+                ]
+            )
+            (normalizedComment as NSString).draw(
+                with: NSRect(x: boxRect.minX + 10, y: boxRect.minY + 10, width: commentWidth, height: boxRect.height - 40),
+                options: [.usesLineFragmentOrigin, .usesFontLeading],
+                attributes: commentAttributes
+            )
+        }
         return output
     }
 

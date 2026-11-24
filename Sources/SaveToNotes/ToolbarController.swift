@@ -6,9 +6,11 @@ final class ToolbarController: NSObject {
     let panel: NSPanel
     var onCategory: ((NoteCategory) -> Void)?
     var onReport: (() -> Void)?
+    var onFinish: (() -> Void)?
     private let statusLabel = NSTextField(labelWithString: "Ready")
     private var categoryButtons: [NSButton] = []
     private let reportButton = NSButton()
+    private let finishButton = NSButton()
 
     override init() {
         panel = NSPanel(
@@ -59,6 +61,7 @@ final class ToolbarController: NSObject {
     func setEnabled(_ enabled: Bool) {
         categoryButtons.forEach { $0.isEnabled = enabled }
         reportButton.isEnabled = enabled
+        finishButton.isEnabled = enabled
     }
 
     private func buildContent() {
@@ -88,6 +91,11 @@ final class ToolbarController: NSObject {
         reportButton.bezelStyle = .rounded
         reportButton.contentTintColor = .systemOrange
         buttons.addArrangedSubview(reportButton)
+        finishButton.title = "Finish session"
+        finishButton.target = self
+        finishButton.action = #selector(finishClicked)
+        finishButton.bezelStyle = .rounded
+        buttons.addArrangedSubview(finishButton)
         statusLabel.font = .systemFont(ofSize: 11)
         statusLabel.lineBreakMode = .byTruncatingMiddle
         root.addArrangedSubview(buttons)
@@ -119,5 +127,9 @@ final class ToolbarController: NSObject {
 
     @objc private func reportClicked() {
         onReport?()
+    }
+
+    @objc private func finishClicked() {
+        onFinish?()
     }
 }
