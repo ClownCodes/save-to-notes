@@ -53,9 +53,9 @@ final class ToolbarController: NSObject {
     }
     func hide() { panel.orderOut(nil) }
 
-    func setStatus(_ text: String, isError: Bool = false) {
+    func setStatus(_ text: String) {
         statusLabel.stringValue = text
-        statusLabel.textColor = isError ? .systemRed : .secondaryLabelColor
+        statusLabel.textColor = .secondaryLabelColor
     }
 
     func setEnabled(_ enabled: Bool) {

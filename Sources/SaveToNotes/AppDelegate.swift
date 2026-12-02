@@ -16,6 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var captureFilter: SCContentFilter?
     private var sessionStore: SessionStore?
     private var currentSessionURL: URL?
+    private var sessionStartedAt: Date?
     private var sessionFinalized = false
     private var isUITestToolbarMode: Bool { CommandLine.arguments.contains("--ui-test-toolbar") }
     private var isUITestOverlayMode: Bool { CommandLine.arguments.contains("--ui-test-overlay") }
@@ -83,7 +84,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             behaviorReportController.present()
         } else if let setupController {
             setupController.bringToFront()
-        } else if settings != nil, captureFilter != nil {
+        } else if settings != nil {
             toolbar.show()
         } else {
             showSettings()
@@ -115,10 +116,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         toolbar.hide()
         let controller = SetupWindowController(settingsStore: settingsStore, pickerCoordinator: pickerCoordinator)
         setupController = controller
-        controller.begin(existing: settingsStore.load()) { [weak self] newSettings, filter in
+        controller.begin(existing: settingsStore.load()) { [weak self] newSettings, filter, startedAt in
             guard let self else { return }
             settings = newSettings
             captureFilter = filter
+            sessionStartedAt = startedAt
             sessionStore = nil
             currentSessionURL = nil
             sessionFinalized = false
@@ -129,18 +131,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func startCapture(_ category: NoteCategory) {
-        guard settings != nil, let captureFilter else { showSettings(); return }
-        if sessionFinalized {
-            sessionStore = nil
-            sessionFinalized = false
-        }
+        guard settings != nil else { showSettings(); return }
+        guard let captureFilter else { reselectSource(for: category); return }
         toolbar.setEnabled(false)
         toolbar.setStatus("Preparing capture…")
         Task {
             do {
                 let frame = CaptureService.sourceFrame(for: captureFilter)
                 guard frame.width > 0, frame.height > 0 else {
-                    throw NSError(domain: "SaveToNotes.Source", code: 3, userInfo: [NSLocalizedDescriptionKey: "The tutoring view has no visible capture area."])
+                    throw CaptureService.SourceUnavailable()
                 }
                 toolbar.hide()
                 selectionOverlay.select(in: frame) { [weak self] selection in
@@ -155,6 +154,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 fail(error)
             }
         }
+    }
+
+    private func reselectSource(for category: NoteCategory) {
+        toolbar.setEnabled(false)
+        toolbar.hide()
+        pickerCoordinator.onSelection = { [weak self] filter in
+            guard let self else { return }
+            clearPickerCallbacks()
+            captureFilter = filter
+            if sessionFinalized {
+                sessionStartedAt = Date()
+                sessionStore = nil
+                currentSessionURL = nil
+                sessionFinalized = false
+            }
+            startCapture(category)
+        }
+        pickerCoordinator.onCancel = { [weak self] in
+            guard let self else { return }
+            clearPickerCallbacks()
+            toolbar.setStatus("Source selection cancelled")
+            toolbar.setEnabled(true)
+            toolbar.show()
+        }
+        pickerCoordinator.onError = { [weak self] error in
+            self?.clearPickerCallbacks()
+            self?.fail(error)
+        }
+        pickerCoordinator.present()
+    }
+
+    private func clearPickerCallbacks() {
+        pickerCoordinator.onSelection = nil
+        pickerCoordinator.onCancel = nil
+        pickerCoordinator.onError = nil
     }
 
     private func completeCapture(category: NoteCategory, filter: SCContentFilter, selection: CGRect?, overlaySize: CGSize) async {
@@ -202,9 +236,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             sessionReviewController?.present()
             return
         }
+        guard !sessionFinalized else { return }
         guard let store = sessionStore else {
-            toolbar.setStatus("Take at least one screenshot before finishing", isError: true)
-            NSSound.beep()
+            finishWithoutCaptures()
             return
         }
         toolbar.setEnabled(false)
@@ -212,9 +246,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task {
             let records = await store.captureRecords()
             guard !records.isEmpty else {
-                toolbar.setStatus("Take at least one screenshot before finishing", isError: true)
-                toolbar.setEnabled(true)
-                NSSound.beep()
+                finishWithoutCaptures()
                 return
             }
             let sessionURL = await store.sessionURL
@@ -239,6 +271,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    private func finishWithoutCaptures() {
+        markSessionFinished(status: "Session finished without screenshots")
+        toolbar.setEnabled(true)
+        toolbar.show()
+    }
+
+    private func markSessionFinished(status: String) {
+        sessionFinalized = true
+        captureFilter = nil
+        toolbar.setStatus("\(status). Pick a category to start a new session.")
+    }
+
     private func saveComment(sequence: Int, comment: String, controller: SessionReviewWindowController) async {
         guard let store = sessionStore else { return }
         do {
@@ -259,13 +303,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 try await store.updateComment(sequence: sequence, comment: comment)
             }
             let pdfURL = try await store.finalizePDF()
-            sessionFinalized = true
-            toolbar.setStatus("Final PDF created with \(comments.count) screenshots")
+            markSessionFinished(status: "Final PDF created with \(comments.count) screenshots")
             controller.finishSaving(pdfURL: pdfURL)
             NSWorkspace.shared.activateFileViewerSelecting([pdfURL])
         } catch {
             controller.showSaveFailure(error.localizedDescription)
-            toolbar.setStatus("PDF not created", isError: true)
         }
     }
 
@@ -277,28 +319,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             controller.finishSaving()
         } catch {
             controller.showSaveFailure(error.localizedDescription)
-            toolbar.setStatus("Report not saved", isError: true)
             NSSound.beep()
         }
     }
 
     private func ensureSessionStore() async throws -> SessionStore {
         if let sessionStore { return sessionStore }
-        guard let settings else {
+        guard let settings, let sessionStartedAt else {
             throw NSError(domain: "SaveToNotes.Settings", code: 4, userInfo: [NSLocalizedDescriptionKey: "Output settings are missing."])
         }
         let outputURL = settingsStore.resolveOutputURL(from: settings)
-        let store = try SessionStore(outputFolder: outputURL, appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.0")
+        let store = try SessionStore(
+            outputFolder: outputURL,
+            now: sessionStartedAt,
+            appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.0"
+        )
         sessionStore = store
         currentSessionURL = await store.sessionURL
         return store
     }
 
     private func fail(_ error: Error) {
-        toolbar.setStatus("Not saved: \(error.localizedDescription)", isError: true)
+        if error is CaptureService.SourceUnavailable { captureFilter = nil }
+        toolbar.setStatus(captureFilter == nil ? "Choose a category to select a tutoring view" : "Ready")
+        let alert = NSAlert()
+        alert.messageText = "Screenshot could not be saved"
+        alert.informativeText = error.localizedDescription
+        alert.alertStyle = .warning
+        NSApp.activate(ignoringOtherApps: true)
+        alert.runModal()
         toolbar.setEnabled(true)
         toolbar.show()
-        NSSound.beep()
     }
 
     @objc private func revealSession() {

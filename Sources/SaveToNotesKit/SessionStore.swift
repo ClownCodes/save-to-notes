@@ -143,7 +143,7 @@ public actor SessionStore {
     public func behaviorReportCount() -> Int { manifest.behaviorReports.count }
 
     private func rebuildCategorizedPDF(records: [CaptureRecord]) throws {
-        let destination = sessionURL.appendingPathComponent("notes.pdf")
+        var destination = sessionURL.appendingPathComponent("notes.pdf")
         let document = PDFDocument()
 
         for category in NoteCategory.allCases {
@@ -170,17 +170,19 @@ public actor SessionStore {
             }
         }
 
-        let temporary = sessionURL.appendingPathComponent(".notes-\(UUID().uuidString).pdf")
+        // Some macOS file providers retain the hidden flag when a dotfile is renamed.
+        let temporary = sessionURL.appendingPathComponent("Notes export-\(UUID().uuidString).pdf")
+        defer { try? fileManager.removeItem(at: temporary) }
         guard document.write(to: temporary) else { throw SessionError.cannotCreatePDF }
-        do {
-            if fileManager.fileExists(atPath: destination.path) {
-                _ = try fileManager.replaceItemAt(destination, withItemAt: temporary)
-            } else {
-                try fileManager.moveItem(at: temporary, to: destination)
-            }
-        } catch {
-            try? fileManager.removeItem(at: temporary)
-            throw error
+        if fileManager.fileExists(atPath: destination.path) {
+            _ = try fileManager.replaceItemAt(destination, withItemAt: temporary, options: .usingNewMetadataOnly)
+        } else {
+            try fileManager.moveItem(at: temporary, to: destination)
+        }
+        if try destination.resourceValues(forKeys: [.isHiddenKey]).isHidden == true {
+            var visibility = URLResourceValues()
+            visibility.isHidden = false
+            try destination.setResourceValues(visibility)
         }
     }
 

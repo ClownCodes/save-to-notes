@@ -9,9 +9,9 @@ final class SetupWindowController: NSObject {
     private let sourceLabel = NSTextField(labelWithString: "No tutoring view selected")
     private let folderLabel = NSTextField(labelWithString: "No folder selected")
     private let saveButton = NSButton(title: "Save settings", target: nil, action: nil)
-    private var selectedFilter: SCContentFilter?
+    private var selectedSource: (filter: SCContentFilter, selectedAt: Date)?
     private var outputURL: URL?
-    private var completion: ((AppSettings, SCContentFilter) -> Void)?
+    private var completion: ((AppSettings, SCContentFilter, Date) -> Void)?
 
     init(settingsStore: SettingsStore, pickerCoordinator: CapturePickerCoordinator) {
         self.settingsStore = settingsStore
@@ -29,7 +29,7 @@ final class SetupWindowController: NSObject {
         buildContent()
     }
 
-    func begin(existing: AppSettings?, completion: @escaping (AppSettings, SCContentFilter) -> Void) {
+    func begin(existing: AppSettings?, completion: @escaping (AppSettings, SCContentFilter, Date) -> Void) {
         self.completion = completion
         if let existing {
             outputURL = settingsStore.resolveOutputURL(from: existing)
@@ -37,7 +37,7 @@ final class SetupWindowController: NSObject {
         }
         pickerCoordinator.onSelection = { [weak self] filter in
             guard let self else { return }
-            selectedFilter = filter
+            selectedSource = (filter, Date())
             let style = filter.style == .display ? "Display" : "Window"
             sourceLabel.stringValue = "\(style) selected · \(Int(filter.contentRect.width)) × \(Int(filter.contentRect.height)) points"
             sourceLabel.textColor = .systemGreen
@@ -128,12 +128,12 @@ final class SetupWindowController: NSObject {
     }
 
     @objc private func save() {
-        guard let selectedFilter, let outputURL else { return }
+        guard let selectedSource, let outputURL else { return }
         do {
             try settingsStore.save(outputURL: outputURL)
             guard let settings = settingsStore.load() else { return }
             window.orderOut(nil)
-            completion?(settings, selectedFilter)
+            completion?(settings, selectedSource.filter, selectedSource.selectedAt)
             completion = nil
         } catch {
             NSApp.presentError(error)
@@ -141,6 +141,6 @@ final class SetupWindowController: NSObject {
     }
 
     private func validate() {
-        saveButton.isEnabled = selectedFilter != nil && outputURL != nil
+        saveButton.isEnabled = selectedSource != nil && outputURL != nil
     }
 }

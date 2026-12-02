@@ -13,7 +13,10 @@ enum SessionStoreTests {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: root) }
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        let store = try SessionStore(outputFolder: root, now: Date(timeIntervalSince1970: 1_700_000_000))
+        guard let startedAt = Calendar(identifier: .gregorian).date(
+            from: DateComponents(year: 2026, month: 11, day: 26, hour: 14, minute: 5, second: 9)
+        ) else { throw TestFailure.message("Unable to create session start time") }
+        let store = try SessionStore(outputFolder: root, now: startedAt)
 
         let blue = try png(color: .systemBlue)
         let red = try png(color: .systemRed)
@@ -35,6 +38,7 @@ enum SessionStoreTests {
         try expect(count == 3, "Expected three unique captures")
 
         let session = await store.sessionURL
+        try expect(session.lastPathComponent.hasPrefix("Save to Notes 2026-11-26_14-05-09 "), "Folder name should use the session start date and time")
         try expect(FileManager.default.fileExists(atPath: session.appendingPathComponent("images/0001-key-concept.png").path), "Missing first PNG")
         try expect(FileManager.default.fileExists(atPath: session.appendingPathComponent("images/0002-common-mistake.png").path), "Missing second PNG")
         try expect(FileManager.default.fileExists(atPath: session.appendingPathComponent("images/0003-example.png").path), "Missing third PNG")
@@ -56,12 +60,27 @@ enum SessionStoreTests {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         let manifest = try decoder.decode(SessionManifest.self, from: manifestData)
+        try expect(manifest.createdAt == startedAt, "Manifest should record the same session start used to name the folder")
         try expect(manifest.captures.first?.comment == note, "Comment should be saved in the session manifest")
 
         let finalizedURL = try await store.finalizePDF()
         try expect(finalizedURL == session.appendingPathComponent("notes.pdf"), "Finalization should return the combined PDF URL")
         let notesPDF = PDFDocument(url: session.appendingPathComponent("notes.pdf"))
         try expect(notesPDF?.pageCount == 3, "Combined PDF should categorize captures without adding divider pages")
+        let initialVisibility = try finalizedURL.resourceValues(forKeys: [.isHiddenKey])
+        try expect(initialVisibility.isHidden == false, "A new PDF should be visible in Finder")
+
+        var hiddenURL = finalizedURL
+        var visibility = URLResourceValues()
+        visibility.isHidden = true
+        try hiddenURL.setResourceValues(visibility)
+        let reopenedURL = session.appendingPathComponent("notes.pdf")
+        let hiddenVisibility = try reopenedURL.resourceValues(forKeys: [.isHiddenKey])
+        try expect(hiddenVisibility.isHidden == true, "The regression fixture should start hidden")
+        let regeneratedURL = try await store.finalizePDF()
+        let regeneratedVisibility = try regeneratedURL.resourceValues(forKeys: [.isHiddenKey])
+        try expect(regeneratedVisibility.isHidden == false, "Regeneration should replace the hidden PDF with a visible one")
+        try expect(PDFDocument(url: regeneratedURL)?.pageCount == 3, "The regenerated PDF should still contain every capture")
 
         if let fixturePath = ProcessInfo.processInfo.environment["SAVE_TO_NOTES_PDF_FIXTURE"] {
             let fixtureURL = URL(fileURLWithPath: fixturePath)
